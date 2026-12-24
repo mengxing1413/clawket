@@ -1,6 +1,6 @@
 import { resolveChatTheme } from '../theme/theme';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { type GestureResponderEvent, Animated, Image, Platform, Pressable, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
 import { streamMarkdown } from '../chat/streamMarkdown';
 import { useTranslation } from 'react-i18next';
@@ -20,7 +20,7 @@ import { sanitizeDisplayText, sanitizeUserMessageText } from '../utils/chat-mess
 import { resolveAgentAvatarImageSource } from '../utils/agent-avatar-uri';
 import { triggerSelectionHaptic } from '../services/haptics';
 import { AGENT_AVATAR_SIZE, AGENT_AVATAR_SLOT_WIDTH } from './chat/messageLayout';
-import { createChatMarkdownStyle, getChatMarkdownFlavor, openChatMarkdownLink } from './chat/chatMarkdown';
+import { containsMarkdownTable, createChatMarkdownStyle, getChatMarkdownFlavor, openChatMarkdownLink } from './chat/chatMarkdown';
 
 export type BubbleFrame = {
   x: number;
@@ -297,6 +297,36 @@ function MessageBubbleComponent({
     if (isSelected) onToggleSelection?.(messageId);
   }, [isSelected, messageId, onToggleSelection]);
 
+  // Android: a wrapping Pressable claims the JS responder on touch-down, which
+  // stops the native horizontal ScrollView inside a GFM table from scrolling.
+  // For bubbles that contain a table we drop the Pressable and drive the same
+  // long-press from bubbling touch events instead (they do not claim the
+  // responder), so the table keeps its horizontal scroll.
+  const androidTableBubble = Platform.OS === 'android' && hasText && containsMarkdownTable(displayText);
+  const tableLongPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tableTouchOrigin = useRef({ x: 0, y: 0 });
+  const cancelTableLongPress = useCallback(() => {
+    if (tableLongPressTimer.current) {
+      clearTimeout(tableLongPressTimer.current);
+      tableLongPressTimer.current = null;
+    }
+  }, []);
+  useEffect(() => cancelTableLongPress, [cancelTableLongPress]);
+  const handleTableTouchStart = useCallback((event: GestureResponderEvent) => {
+    tableTouchOrigin.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+    if (bubblePressDisabled || !onSelectMessage) return;
+    cancelTableLongPress();
+    tableLongPressTimer.current = setTimeout(() => {
+      tableLongPressTimer.current = null;
+      handleLongPress();
+    }, 220);
+  }, [bubblePressDisabled, onSelectMessage, cancelTableLongPress, handleLongPress]);
+  const handleTableTouchMove = useCallback((event: GestureResponderEvent) => {
+    const dx = Math.abs(event.nativeEvent.pageX - tableTouchOrigin.current.x);
+    const dy = Math.abs(event.nativeEvent.pageY - tableTouchOrigin.current.y);
+    if (dx > 12 || dy > 12) cancelTableLongPress();
+  }, [cancelTableLongPress]);
+
   // When avatar is hidden, build a meta line like WebView: "modelLabel · timestamp"
   const assistantMetaLabel = useMemo(() => {
     if (reserveAvatarSlot || streaming || isUser || isSystem) return null;
@@ -437,27 +467,29 @@ function MessageBubbleComponent({
             )}
           </View>
         ) : null}
-        <Pressable
-          ref={bubbleRef}
-          onLongPress={bubblePressDisabled ? undefined : handleLongPress}
-          onPress={bubblePressDisabled ? undefined : handlePress}
-          delayLongPress={220}
-          disabled={bubblePressDisabled}
-          style={[
-            styles.bubble,
-            styles.bubbleAssistant,
-            resolvedBubbleAppearance.assistantBubble.shadow ? styles.bubbleShadow : null,
-            {
-              backgroundColor: resolvedBubbleAppearance.assistantBubble.backgroundColor,
-              borderColor: resolvedBubbleAppearance.assistantBubble.borderColor,
-              borderWidth: resolvedBubbleAppearance.assistantBubble.borderWidth,
-            },
-            { maxWidth: maxBubbleWidth },
-            shouldReserveWidth && styles.bubbleAssistantReservedWidth,
-            shouldShowSelectedStyle && styles.bubbleSelected,
-          ]}
-        >
-          <StreamingFadeMask streaming={streaming}>
+        {androidTableBubble ? (
+          <View
+            ref={bubbleRef}
+            onTouchStart={handleTableTouchStart}
+            onTouchMove={handleTableTouchMove}
+            onTouchEnd={cancelTableLongPress}
+            onTouchCancel={cancelTableLongPress}
+            collapsable={false}
+            style=[
+              styles.bubble,
+              styles.bubbleAssistant,
+              resolvedBubbleAppearance.assistantBubble.shadow ? styles.bubbleShadow : null,
+              {
+                backgroundColor: resolvedBubbleAppearance.assistantBubble.backgroundColor,
+                borderColor: resolvedBubbleAppearance.assistantBubble.borderColor,
+                borderWidth: resolvedBubbleAppearance.assistantBubble.borderWidth,
+              },
+              { maxWidth: maxBubbleWidth },
+              shouldReserveWidth && styles.bubbleAssistantReservedWidth,
+              shouldShowSelectedStyle && styles.bubbleSelected,
+            ]
+          >
+            <StreamingFadeMask streaming={streaming}>
             {hasImages && (
               <View style={{ overflow: 'hidden', borderRadius: Radius.card, marginHorizontal: -2 }}>
                 <ImageGrid uris={imageUris} metas={imageMetas} maxWidth={imageGridWidth - 4} onPress={(index) => onImagePress?.(imageUris, index)} />
@@ -481,7 +513,54 @@ function MessageBubbleComponent({
               <Text style={[styles.timestampBelow, styles.timestampAssistant]}>{timestampLabel}</Text>
             ) : null}
           </StreamingFadeMask>
-        </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            ref={bubbleRef}
+            onLongPress={bubblePressDisabled ? undefined : handleLongPress}
+            onPress={bubblePressDisabled ? undefined : handlePress}
+            delayLongPress={220}
+            disabled={bubblePressDisabled}
+            style=[
+              styles.bubble,
+              styles.bubbleAssistant,
+              resolvedBubbleAppearance.assistantBubble.shadow ? styles.bubbleShadow : null,
+              {
+                backgroundColor: resolvedBubbleAppearance.assistantBubble.backgroundColor,
+                borderColor: resolvedBubbleAppearance.assistantBubble.borderColor,
+                borderWidth: resolvedBubbleAppearance.assistantBubble.borderWidth,
+              },
+              { maxWidth: maxBubbleWidth },
+              shouldReserveWidth && styles.bubbleAssistantReservedWidth,
+              shouldShowSelectedStyle && styles.bubbleSelected,
+            ]
+          >
+            <StreamingFadeMask streaming={streaming}>
+            {hasImages && (
+              <View style={{ overflow: 'hidden', borderRadius: Radius.card, marginHorizontal: -2 }}>
+                <ImageGrid uris={imageUris} metas={imageMetas} maxWidth={imageGridWidth - 4} onPress={(index) => onImagePress?.(imageUris, index)} />
+              </View>
+            )}
+            {hasImages && hasText && <View style={{ height: 6 }} />}
+            {isLoadingOnly ? (
+              <Text selectable={canSelectTextNatively} style={styles.loadingText}>{t('Thinking…')}</Text>
+            ) : hasText ? (
+              <AssistantMarkdown
+                markdown={displayText}
+                markdownStyle={markdownStyle}
+                selectable={canSelectTextNatively}
+                streamingAnimation={streaming}
+              />
+            ) : null}
+
+            {assistantMetaLabel && !isLoadingOnly ? (
+              <Text style={[styles.timestampBelow, styles.timestampAssistant]}>{assistantMetaLabel}</Text>
+            ) : !!timestampLabel && !isLoadingOnly && !assistantMetaLabel ? (
+              <Text style={[styles.timestampBelow, styles.timestampAssistant]}>{timestampLabel}</Text>
+            ) : null}
+          </StreamingFadeMask>
+          </Pressable>
+        )}
       </View>
     </View>
   );

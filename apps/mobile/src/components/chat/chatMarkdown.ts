@@ -99,3 +99,17 @@ export const CHAT_MARKDOWN_BREAK_STRATEGY = 'simple' as const;
 export function openChatMarkdownLink({ url }: { url: string }): void {
   Linking.openURL(url);
 }
+
+// Detects a GFM table (header row followed by a delimiter row) so callers can
+// adapt touch handling around bubbles that contain a table.
+export function containsMarkdownTable(markdown: string): boolean {
+  const lines = markdown.split('\n');
+  for (let i = 0; i + 1 < lines.length; i += 1) {
+    const header = lines[i];
+    const separator = lines[i + 1];
+    if (!header.includes('|')) continue;
+    if (!separator.includes('-') || !separator.includes('|')) continue;
+    if (/^[\s|:-]+$/.test(separator)) return true;
+  }
+  return false;
+}
