@@ -475,7 +475,7 @@ function MessageBubbleComponent({
             onTouchEnd={cancelTableLongPress}
             onTouchCancel={cancelTableLongPress}
             collapsable={false}
-            style=[
+            style={[
               styles.bubble,
               styles.bubbleAssistant,
               resolvedBubbleAppearance.assistantBubble.shadow ? styles.bubbleShadow : null,
@@ -487,7 +487,7 @@ function MessageBubbleComponent({
               { maxWidth: maxBubbleWidth },
               shouldReserveWidth && styles.bubbleAssistantReservedWidth,
               shouldShowSelectedStyle && styles.bubbleSelected,
-            ]
+            ]}
           >
             <StreamingFadeMask streaming={streaming}>
             {hasImages && (
@@ -521,7 +521,7 @@ function MessageBubbleComponent({
             onPress={bubblePressDisabled ? undefined : handlePress}
             delayLongPress={220}
             disabled={bubblePressDisabled}
-            style=[
+            style={[
               styles.bubble,
               styles.bubbleAssistant,
               resolvedBubbleAppearance.assistantBubble.shadow ? styles.bubbleShadow : null,
@@ -533,7 +533,7 @@ function MessageBubbleComponent({
               { maxWidth: maxBubbleWidth },
               shouldReserveWidth && styles.bubbleAssistantReservedWidth,
               shouldShowSelectedStyle && styles.bubbleSelected,
-            ]
+            ]}
           >
             <StreamingFadeMask streaming={streaming}>
             {hasImages && (
