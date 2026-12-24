@@ -84,7 +84,8 @@ export function createChatMarkdownStyle(
 }
 
 export function getChatMarkdownFlavor(): 'github' | undefined {
-  return Platform.OS === 'ios' ? 'github' : undefined;
+  // Fork: enable GitHub-flavored Markdown (GFM tables, task lists) on Android too.
+  return Platform.OS === 'ios' || Platform.OS === 'android' ? 'github' : undefined;
 }
 
 /**
